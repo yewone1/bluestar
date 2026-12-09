@@ -1,7 +1,7 @@
 // 여행 기록 앱의 오프라인 도우미.
 // 해외에서 인터넷이 없거나 느려도 바로 열리도록, 저장해 둔 화면을 먼저 띄우고
 // 인터넷이 되면 뒤에서 새 화면을 받아 둬요(다음에 열 때 반영). 여행 기록 데이터는 여기서 다루지 않아요.
-const CACHE = 'travel-shell-v9';
+const CACHE = 'travel-shell-v10';
 const SHELL = [
   './', './index.html', './manifest.webmanifest',
   './icons/icon-192.png', './icons/icon-512.png', './icons/maskable-512.png', './icons/apple-touch-icon.png'

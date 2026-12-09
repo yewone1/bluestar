@@ -211,6 +211,13 @@ const ICON = {
   x:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>',
 };
 const BK_TYPES = {hotel:'숙소', flight:'항공', train:'교통', etc:'기타'};
+/* 예약 종류마다 보이는 칸: 이름 칸 이름·예시, 주소 칸(없으면 null), 전화 칸, 메모 예시 */
+const BK_FORM = {
+  hotel: {title:['숙소 이름','호텔 이름'], addr:['주소','현지 주소 그대로 — 택시에서 보여 주기 좋아요'], phone:true, memo:'조식 포함, 짐 맡기기'},
+  flight:{title:['항공편','KE123 인천 → 옌타이'], addr:null, phone:false, memo:'터미널, 좌석, 수하물'},
+  train: {title:['교통편','고속철 옌타이 → 칭다오'], addr:['타는 곳','역 이름, 탑승 위치'], phone:false, memo:'좌석, 출구'},
+  etc:   {title:['이름','입장권, 투어'], addr:['장소','현지 주소'], phone:true, memo:''},
+};
 const bkLab = b => b.type==='hotel' ? ['체크인','체크아웃'] : b.type==='etc' ? ['시작','끝'] : ['출발','도착'];
 
 function toast(msg){ const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.h); toast.h = setTimeout(()=>t.classList.remove('show'), 1600); }
@@ -394,8 +401,8 @@ function renderBook(t, el){
     const q = encodeURIComponent(b.address||'');
     const more = [
       b.code ? `<div class="kv"><div class="k">예약번호</div><div class="code">${esc(b.code)}</div><div class="acts"><button class="pill" data-copy="${esc(b.code)}">복사</button></div></div>` : '',
-      b.address ? `<div class="kv"><div class="k">주소</div><div class="v">${esc(b.address)}</div><div class="acts"><button class="pill" data-copy="${esc(b.address)}">복사</button><a class="pill" href="https://www.google.com/maps/search/?api=1&query=${q}" target="_blank" rel="noopener">지도</a></div></div>` : '',
-      b.phone ? `<div class="kv"><div class="k">전화</div><div class="v"><a href="tel:${esc(b.phone.replace(/[^\d+]/g,''))}" style="color:inherit">${esc(b.phone)}</a></div></div>` : '',
+      b.address && BK_FORM[b.type]?.addr ? `<div class="kv"><div class="k">${BK_FORM[b.type].addr[0]}</div><div class="v">${esc(b.address)}</div><div class="acts"><button class="pill" data-copy="${esc(b.address)}">복사</button><a class="pill" href="https://www.google.com/maps/search/?api=1&query=${q}" target="_blank" rel="noopener">지도</a></div></div>` : '',
+      b.phone && BK_FORM[b.type]?.phone ? `<div class="kv"><div class="k">전화</div><div class="v"><a href="tel:${esc(b.phone.replace(/[^\d+]/g,''))}" style="color:inherit">${esc(b.phone)}</a></div></div>` : '',
       b.amount ? `<div class="kv"><div class="k">금액</div><div class="v num">${won(b.amount)}</div></div>` : '',
       b.memo ? `<div class="kv"><div class="k">메모</div><div class="v">${esc(b.memo)}</div></div>` : '',
     ].join('');
@@ -556,17 +563,19 @@ function editBooking(t, b){
     title: b ? '예약 고치기' : '예약 추가',
     fields:[
       {key:'type', label:'종류', type:'seg', value:type, options:Object.entries(BK_TYPES), onchange:'bkTypeChanged'},
-      {key:'title', label:'이름', value:b?.title, ph:'호텔 이름'},
+      {key:'title', label:'숙소 이름', value:b?.title, ph:'호텔 이름'},
       {key:'code', label:'예약번호', value:b?.code, ph:'확인 번호'},
       {type:'row', fields:[{key:'date', label:'체크인 날짜', type:'date', value:b?.date||t.start}, {key:'time', label:'시간', type:'time', value:b?.time}]},
       {type:'row', fields:[{key:'endDate', label:'체크아웃 날짜', type:'date', value:b?.endDate}, {key:'endTime', label:'시간', type:'time', value:b?.endTime}]},
       {key:'address', label:'주소', value:b?.address, ph:'현지 주소를 그대로 — 택시에서 보여 주기 좋아요'},
       {key:'phone', label:'전화번호', type:'tel', value:b?.phone},
       {key:'amount', label:'금액', type:'money', value:b?.amount, hint:'적으면 소비에도 같이 들어가요.'},
-      {key:'memo', label:'메모', type:'textarea', value:b?.memo, ph:'조식 포함, 짐 맡기기, 탑승 터미널'},
+      {key:'memo', label:'메모', type:'textarea', value:b?.memo, ph:''},
     ],
     onSave: v => {
       if(!v.title && !v.code){ alert('이름이나 예약번호 중 하나는 적어 주세요.'); return false; }
+      const F = BK_FORM[v.type] || BK_FORM.etc;
+      if(!F.addr) v.address = ''; if(!F.phone) v.phone = '';
       if(b) Object.assign(b, v); else t.bookings.push({id:uid(), ...v});
     },
     onDelete: b ? () => { t.bookings = t.bookings.filter(x=>x!==b); } : null,
@@ -574,10 +583,13 @@ function editBooking(t, b){
   bkTypeChanged(type);
 }
 window.bkTypeChanged = type => {
-  const L = bkLab({type});
-  const ph = {hotel:'호텔 이름', flight:'KE723 인천 → 간사이', train:'하루카 간사이공항 → 교토', etc:'유니버설 입장권'}[type];
-  const a = $('label[for="f_date"]'), c = $('label[for="f_endDate"]'), n = $('#f_title');
-  if(a) a.textContent = L[0]+' 날짜'; if(c) c.textContent = L[1]+' 날짜'; if(n) n.placeholder = ph;
+  const L = bkLab({type}), F = BK_FORM[type] || BK_FORM.etc;
+  const set = (sel, txt) => { const e = $(sel); if(e) e.textContent = txt; };
+  set('label[for="f_date"]', L[0]+' 날짜'); set('label[for="f_endDate"]', L[1]+' 날짜'); set('label[for="f_title"]', F.title[0]);
+  const n = $('#f_title'); if(n) n.placeholder = F.title[1];
+  const m = $('#f_memo'); if(m) m.placeholder = F.memo;
+  const ad = $('#f_address'); if(ad){ ad.closest('.field').hidden = !F.addr; if(F.addr){ set('label[for="f_address"]', F.addr[0]); ad.placeholder = F.addr[1]; } }
+  const ph = $('#f_phone'); if(ph) ph.closest('.field').hidden = !F.phone;
 };
 
 /* 소비 */
