@@ -703,7 +703,18 @@ $('#fileIn').onchange = async e => {
 document.addEventListener('click', e => { const g = e.target.closest('[data-go]'); if(g){ go(g.getAttribute('data-go')); } });
 
 render();
-if('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(()=>{});
+/* 새 버전이 설치되면 화면을 한 번 새로 띄워서 바로 바뀐 모습이 보이게 */
+if('serviceWorker' in navigator && location.protocol !== 'file:'){
+  const hadSW = !!navigator.serviceWorker.controller;
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if(!hadSW || reloaded || sheetOpen) return;
+    reloaded = true; location.reload();
+  });
+  navigator.serviceWorker.register('sw.js', {updateViaCache:'none'}).then(r => {
+    document.addEventListener('visibilitychange', () => { if(document.visibilityState==='visible') r.update().catch(()=>{}); });
+  }).catch(()=>{});
+}
 </script>
 </body>
 </html>
