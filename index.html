@@ -112,6 +112,13 @@ h1{font-size:26px;font-weight:800;margin:6px 0 2px;letter-spacing:-.03em;line-he
 .leg .lh{font-weight:800;font-size:15.5px;word-break:keep-all}
 .leg .lh span{display:inline-block;font-size:11.5px;font-weight:800;color:var(--on-ink);background:var(--ink);border-radius:99px;padding:1px 8px;margin-right:7px;vertical-align:2px}
 .leg .when{margin-top:8px}
+.bkbar{display:flex;justify-content:space-between;align-items:center;margin:0 18px 10px;font-size:13px}
+.pill.on{background:var(--ink);color:var(--on-ink);border-color:var(--ink)}
+.reo{display:flex;align-items:center;gap:2px;padding:10px 8px 10px 18px}
+.reo .tx{flex:1;min-width:0}
+.reo .type{font-size:12px;font-weight:700;color:var(--muted)}
+.reo b{font-weight:800;word-break:keep-all}
+.reo .iconbtn:disabled{opacity:.25}
 .bk .more{border-top:1px dashed var(--line);margin-top:14px;padding-top:12px;display:flex;flex-direction:column;gap:10px}
 .kv .v{word-break:break-word;white-space:pre-wrap}
 .code{font-size:21px;font-weight:800;letter-spacing:.06em}
@@ -220,6 +227,8 @@ const ICON = {
   back:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>',
   edit:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>',
   more:'<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg>',
+  up:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg>',
+  down:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>',
   x:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>',
 };
 const BK_TYPES = {hotel:'숙소', flight:'항공', train:'교통', etc:'기타'};
@@ -344,6 +353,7 @@ function renderTrip(){
     const y = Math.min(scrollY, $('.tabs').offsetTop);
     render(); scrollTo(0, y);
   });
+  if(tab!=='book') bkReorder = false;
   ({plan:renderPlan, book:renderBook, money:renderMoney})[tab](t, $('#tabBody'));
 }
 
@@ -415,10 +425,26 @@ function renderPlan(t, el){
 }
 
 /* 예약 탭 */
+let bkReorder = false;
+const bkSorted = t => t.bkOrdered ? [...t.bookings] : [...t.bookings].sort((a,b)=>((a.date||'9')+(a.time||'')).localeCompare((b.date||'9')+(b.time||'')));
 function renderBook(t, el){
-  const list = [...t.bookings].sort((a,b)=>((a.date||'9')+(a.time||'')).localeCompare((b.date||'9')+(b.time||'')));
+  const list = bkSorted(t);
+  if(bkReorder && list.length > 1){
+    el.innerHTML = `<div class="bkbar"><span class="muted">위·아래 버튼으로 순서를 바꿔요</span><button class="pill on" id="bkDone">완료</button></div>
+      ${list.map((b,i) => `<div class="card reo"><div class="tx"><div class="type">${BK_TYPES[b.type]||'예약'}${isRound(b)?' · 왕복':''}</div>
+        <b>${esc(isRound(b)?'왕복 항공권':(b.title||b.code||''))}</b></div>
+        <button class="iconbtn" data-up="${i}" ${i===0?'disabled':''} aria-label="위로">${ICON.up}</button>
+        <button class="iconbtn" data-down="${i}" ${i===list.length-1?'disabled':''} aria-label="아래로">${ICON.down}</button></div>`).join('')}`;
+    const move = (i, d) => { const a = bkSorted(t); [a[i], a[i+d]] = [a[i+d], a[i]]; t.bookings = a; t.bkOrdered = true; save(); render(); };
+    el.querySelectorAll('[data-up]').forEach(b => b.onclick = () => move(+b.dataset.up, -1));
+    el.querySelectorAll('[data-down]').forEach(b => b.onclick = () => move(+b.dataset.down, 1));
+    $('#bkDone').onclick = () => { bkReorder = false; render(); };
+    setFab(null);
+    return;
+  }
+  bkReorder = false;
   if(!list.length){ el.innerHTML = `<div class="empty"><b>예약 정보가 없어요</b>숙소·항공·교통 예약번호와 주소를 적어 두면<br>여행 중에 바로 꺼내 볼 수 있어요.</div>`; }
-  else el.innerHTML = list.map(b => {
+  else el.innerHTML = (list.length > 1 ? `<div class="bkbar"><span></span><button class="pill" id="bkReo">순서 바꾸기</button></div>` : '') + list.map(b => {
     const lab = bkLab(b);
     const when = (d,tm,l) => (d||tm) ? `<div><div class="k">${l}</div><div class="v num">${tm?esc(tm):''}<small>${d?fmtMid(d):''}</small></div></div>` : '';
     const legs = bkLegs(b).map(L => {
@@ -442,6 +468,7 @@ function renderBook(t, el){
       <button class="iconbtn edit" data-bk="${b.id}" aria-label="고치기">${ICON.edit}</button>
     </article>`;
   }).join('');
+  if($('#bkReo')) $('#bkReo').onclick = () => { bkReorder = true; render(); };
   el.querySelectorAll('[data-copy]').forEach(b => b.onclick = () => copy(b.dataset.copy));
   el.querySelectorAll('[data-bk]').forEach(b => b.onclick = () => editBooking(t, t.bookings.find(x=>x.id===b.dataset.bk)));
   setFab('예약', () => editBooking(t));
