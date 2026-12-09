@@ -119,6 +119,10 @@ h1{font-size:26px;font-weight:800;margin:6px 0 2px;letter-spacing:-.03em;line-he
 /* 소비 */
 .total .k{font-size:12.5px;font-weight:700;color:var(--muted)}
 .total .big{font-size:30px;font-weight:800;margin-top:2px;letter-spacing:-.02em}
+.split{display:grid;grid-template-columns:1fr 1fr;margin-top:12px;border-top:1px dashed var(--line);padding-top:10px}
+.split div+div{border-left:1px dashed var(--line);padding-left:14px}
+.split span{display:block;font-size:12px;color:var(--muted);font-weight:600}
+.split b{font-size:15.5px;font-weight:800}
 .mg .gh{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:2px}
 .mg .gh b{font-weight:800;font-size:14.5px}
 .mg .gh span{font-size:13px;color:var(--muted)}
@@ -413,20 +417,28 @@ function copy(text){
     .catch(()=>{ const a = document.createElement('textarea'); a.value = text; document.body.appendChild(a); a.select(); try{document.execCommand('copy'); toast('복사했어요');}catch(e){} a.remove(); });
 }
 
-/* 소비 탭 */
+/* 소비 탭: 여행 중 쓴 돈과 미리 예약한 돈을 나눠서 */
 function renderMoney(t, el){
-  const rows = moneyRows(t), groups = {};
-  rows.forEach(r => (groups[r.date||''] ||= []).push(r));
+  const rows = moneyRows(t);
+  const spend = rows.filter(r=>r.kind==='exp'), pre = rows.filter(r=>r.kind==='bk');
+  const groups = {};
+  spend.forEach(r => (groups[r.date||''] ||= []).push(r));
+  const line = (r,k) => `<button class="exp ${k===0?'first':''}" data-${r.kind}="${r.id}">
+    <span class="memo">${r.tag?`<span class="tag" style="margin:0 6px 0 0">${r.tag}</span>`:''}${esc(r.memo||'메모 없음')}</span><span class="amt num">${won(r.amount)}</span></button>`;
   if(!rows.length){
-    el.innerHTML = `<div class="empty"><b>아직 적은 게 없어요</b>어디에 얼마 썼는지, 적고 싶을 때만 적어도 괜찮아요.<br>예약에 금액을 적으면 여기에도 같이 보여요.</div>`;
+    el.innerHTML = `<div class="empty"><b>아직 적은 게 없어요</b>어디에 얼마 썼는지, 적고 싶을 때만 적어도 괜찮아요.<br>예약에 금액을 적으면 '미리 예약'에 따로 모여요.</div>`;
   } else {
     el.innerHTML = `
-      <div class="card total"><div class="k">모두 합해서</div><div class="big num">${won(sum(rows))}</div></div>
-      ${Object.keys(groups).sort().reverse().map(d => `<div class="card mg">
+      <div class="card total"><div class="k">모두 합해서</div><div class="big num">${won(sum(rows))}</div>
+        <div class="split"><div><span>여행 중 소비</span><b class="num">${won(sum(spend))}</b></div><div><span>미리 예약</span><b class="num">${won(sum(pre))}</b></div></div></div>
+      <div class="sec">여행 중 소비</div>
+      ${spend.length ? Object.keys(groups).sort().reverse().map(d => `<div class="card mg">
         <div class="gh"><b>${d?fmtMid(d):'날짜 없음'}</b><span class="num">${won(sum(groups[d]))}</span></div>
-        ${groups[d].map((r,k)=>`<button class="exp ${k===0?'first':''}" data-${r.kind}="${r.id}">
-          <span class="memo">${esc(r.memo||'메모 없음')}${r.tag?`<span class="tag">${r.tag}</span>`:''}</span><span class="amt num">${won(r.amount)}</span></button>`).join('')}
-      </div>`).join('')}`;
+        ${groups[d].map(line).join('')}</div>`).join('')
+        : `<div class="empty" style="padding:18px 24px">밥, 간식, 기념품처럼 여행 중에 쓴 돈을 적어요.</div>`}
+      <div class="sec">미리 예약</div>
+      ${pre.length ? `<div class="card mg">${pre.sort((a,b)=>(a.date||'').localeCompare(b.date||'')).map(line).join('')}</div>`
+        : `<div class="empty" style="padding:18px 24px">예약 탭에서 금액을 적으면 여기 모여요.</div>`}`;
   }
   el.querySelectorAll('[data-exp]').forEach(b => b.onclick = () => editExpense(t, t.expenses.find(x=>x.id===b.dataset.exp)));
   el.querySelectorAll('[data-bk]').forEach(b => b.onclick = () => editBooking(t, t.bookings.find(x=>x.id===b.dataset.bk)));
