@@ -545,7 +545,6 @@ function closeSheet(){
   sheetOpen = false; $('#sheet').close(); history.back();
 }
 $('#sheet').addEventListener('cancel', e => { e.preventDefault(); closeSheet(); });
-$('#sheet').addEventListener('click', e => { if(e.target.id==='sheet') closeSheet(); });
 
 /* 여행 만들기 / 고치기 */
 function editTrip(t){
