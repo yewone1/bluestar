@@ -108,6 +108,10 @@ h1{font-size:26px;font-weight:800;margin:6px 0 2px;letter-spacing:-.03em;line-he
 .when .k,.kv .k{font-size:11.5px;color:var(--muted);font-weight:600}
 .when .v{font-weight:700}
 .when .v small{display:block;font-weight:400;color:var(--muted);font-size:12.5px}
+.leg{margin-top:12px;padding-top:12px;border-top:1px dashed var(--line)}
+.leg .lh{font-weight:800;font-size:15.5px;word-break:keep-all}
+.leg .lh span{display:inline-block;font-size:11.5px;font-weight:800;color:var(--on-ink);background:var(--ink);border-radius:99px;padding:1px 8px;margin-right:7px;vertical-align:2px}
+.leg .when{margin-top:8px}
 .bk .more{border-top:1px dashed var(--line);margin-top:14px;padding-top:12px;display:flex;flex-direction:column;gap:10px}
 .kv .v{word-break:break-word;white-space:pre-wrap}
 .code{font-size:21px;font-weight:800;letter-spacing:.06em}
@@ -202,6 +206,14 @@ const fmtMid = s => { if(!s) return ''; const d = parseD(s); return `${d.getMont
 const fmtShort = s => { if(!s) return ''; const d = parseD(s); return `${d.getMonth()+1}.${d.getDate()}`; };
 const diffDays = (a,b) => Math.round((parseD(b) - parseD(a)) / 86400000);
 const digits = s => Number(String(s||'').replace(/[^\d]/g,'')) || 0;
+/* "9" → 09:00, "930" → 09:30, "1500" → 15:00. 잘못된 시간이면 null */
+function normHM(v){
+  const d = String(v||'').replace(/\D/g,'');
+  if(!d) return '';
+  const h = d.length<=2 ? +d : +d.slice(0, d.length-2), m = d.length<=2 ? 0 : +d.slice(-2);
+  if(d.length>4 || h>23 || m>59) return null;
+  return pad(h)+':'+pad(m);
+}
 const byTime = (a,b) => (a.time||'99:99').localeCompare(b.time||'99:99');
 
 const ICON = {
@@ -218,6 +230,13 @@ const BK_FORM = {
   train: {title:['교통편','고속철 옌타이 → 칭다오'], addr:['타는 곳','역 이름, 탑승 위치'], phone:false, memo:'좌석, 출구'},
   etc:   {title:['이름','입장권, 투어'], addr:['장소','현지 주소'], phone:true, memo:''},
 };
+/* 예약 하나의 구간들. 왕복 항공이면 가는 편·오는 편 두 구간 */
+const isRound = b => b.type==='flight' && b.way==='round';
+function bkLegs(b){
+  const go = {title:b.title, date:b.date, time:b.time, endDate:b.endDate, endTime:b.endTime, leg: isRound(b)?'가는 편':''};
+  if(!isRound(b)) return [go];
+  return [go, {title:b.rTitle, date:b.rDate, time:b.rTime, endDate:b.rEndDate, endTime:b.rEndTime, leg:'오는 편'}];
+}
 const bkLab = b => b.type==='hotel' ? ['체크인','체크아웃'] : b.type==='etc' ? ['시작','끝'] : ['출발','도착'];
 
 function toast(msg){ const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.h); toast.h = setTimeout(()=>t.classList.remove('show'), 1600); }
@@ -254,7 +273,7 @@ function stampHtml(t, cls=''){
 /* 소비 목록 = 직접 적은 것 + 금액을 적은 예약 */
 function moneyRows(t){
   const rows = t.expenses.map(e => ({...e, kind:'exp'}));
-  t.bookings.forEach(b => { if(b.amount) rows.push({id:b.id, kind:'bk', date:b.date||'', amount:b.amount, memo:b.title||'', tag:BK_TYPES[b.type]||'예약'}); });
+  t.bookings.forEach(b => { if(b.amount) rows.push({id:b.id, kind:'bk', date:b.date||'', amount:b.amount, memo:isRound(b)?'왕복 항공권':(b.title||''), tag:BK_TYPES[b.type]||'예약'}); });
   return rows.sort((a,b)=>(b.date||'').localeCompare(a.date||''));
 }
 const sum = rows => rows.reduce((a,r)=>a+(Number(r.amount)||0),0);
@@ -362,12 +381,17 @@ function renderPlan(t, el){
   const days = tripDays(t), td = today();
   const dayHtml = (date, idx) => {
     const items = t.items.filter(i => i.date===date);
-    const bks = t.bookings.filter(b => b.date===date || b.endDate===date);
+    const bkRows = [];
+    t.bookings.forEach(b => bkLegs(b).forEach(L => {
+      if(L.date!==date && L.endDate!==date) return;
+      const start = L.date===date, tm = start ? L.time : L.endTime;
+      const lab = L.leg ? L.leg+(L.endDate && L.endDate!==L.date ? ' '+bkLab(b)[start?0:1] : '')
+        : L.endDate && L.endDate!==L.date ? bkLab(b)[start?0:1] : BK_TYPES[b.type]||'예약';
+      bkRows.push({time:tm, cls:'', html:`<span class="ck bk" aria-hidden="true"><i></i></span>
+          <button class="body" data-bk="${b.id}"><span class="tm num">${esc(tm||'')}</span><span class="t">${esc(L.title||b.code||'항공')}<span class="tag">${lab}</span></span></button>`});
+    }));
     const rows = [
-      ...bks.map(b => { const start = b.date===date, tm = start ? b.time : b.endTime;
-        const lab = b.endDate && b.endDate!==b.date ? bkLab(b)[start?0:1] : BK_TYPES[b.type]||'예약';
-        return {time:tm, html:`<span class="ck bk" aria-hidden="true"><i></i></span>
-          <button class="body" data-bk="${b.id}"><span class="tm num">${esc(tm||'')}</span><span class="t">${esc(b.title||b.code)}<span class="tag">${lab}</span></span></button>`, cls:''}; }),
+      ...bkRows,
       ...items.map(i => ({time:i.time, cls: i.done?'done':'', html:`
         <button class="ck" aria-pressed="${!!i.done}" data-toggle="${i.id}" aria-label="${esc(i.title)} 다녀옴 체크"><i></i></button>
         <button class="body" data-item="${i.id}"><span class="tm num">${esc(i.time||'')}</span><span class="t">${esc(i.title)}${i.memo?`<span class="sub">${esc(i.memo)}</span>`:''}</span></button>`}))
@@ -397,7 +421,11 @@ function renderBook(t, el){
   else el.innerHTML = list.map(b => {
     const lab = bkLab(b);
     const when = (d,tm,l) => (d||tm) ? `<div><div class="k">${l}</div><div class="v num">${tm?esc(tm):''}<small>${d?fmtMid(d):''}</small></div></div>` : '';
-    const w = when(b.date,b.time,lab[0]) + when(b.endDate,b.endTime,lab[1]);
+    const legs = bkLegs(b).map(L => {
+      const w = when(L.date,L.time,lab[0]) + when(L.endDate,L.endTime,lab[1]);
+      return isRound(b) ? `<div class="leg"><div class="lh"><span>${L.leg}</span>${esc(L.title||'')}</div>${w?`<div class="when">${w}</div>`:''}</div>`
+        : (w?`<div class="when">${w}</div>`:'');
+    }).join('');
     const q = encodeURIComponent(b.address||'');
     const more = [
       b.code ? `<div class="kv"><div class="k">예약번호</div><div class="code">${esc(b.code)}</div><div class="acts"><button class="pill" data-copy="${esc(b.code)}">복사</button></div></div>` : '',
@@ -407,9 +435,9 @@ function renderBook(t, el){
       b.memo ? `<div class="kv"><div class="k">메모</div><div class="v">${esc(b.memo)}</div></div>` : '',
     ].join('');
     return `<article class="card bk">
-      <div class="type">${BK_TYPES[b.type]||'예약'}</div>
-      <h3>${esc(b.title||'')}</h3>
-      ${w?`<div class="when">${w}</div>`:''}
+      <div class="type">${BK_TYPES[b.type]||'예약'}${isRound(b)?' · 왕복':''}</div>
+      ${isRound(b) ? `<h3>왕복 항공권</h3>` : `<h3>${esc(b.title||'')}</h3>`}
+      ${legs}
       ${more?`<div class="more">${more}</div>`:''}
       <button class="iconbtn edit" data-bk="${b.id}" aria-label="고치기">${ICON.edit}</button>
     </article>`;
@@ -470,6 +498,10 @@ function openSheet({title, fields, onSave, onDelete, saveLabel='저장'}){
     seg.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed', x===b)); seg.dataset.val = b.dataset.v;
     if(seg.dataset.onchange) window[seg.dataset.onchange]?.(b.dataset.v);
   }));
+  form.querySelectorAll('input[data-hm]').forEach(i => {
+    i.oninput = () => { const d = i.value.replace(/\D/g,'').slice(0,4); i.value = d.length>2 ? d.slice(0,d.length-2)+':'+d.slice(-2) : d; };
+    i.onblur = () => { i.value = normHM(i.value) ?? i.value; };
+  });
   form.querySelectorAll('input[data-money]').forEach(i => i.oninput = () => { const n = digits(i.value); i.value = n ? n.toLocaleString('ko-KR') : ''; });
   form.querySelector('[data-close]').onclick = closeSheet;
   if(onDelete) form.querySelector('[data-del]').onclick = () => { if(confirm('지울까요? 되돌릴 수 없어요.')){ onDelete(); save(); closeSheet(); } };
@@ -480,6 +512,7 @@ function openSheet({title, fields, onSave, onDelete, saveLabel='저장'}){
       if(f.type==='row'){ f.fields.forEach(g => v[g.key] = readField(form, g)); }
       else if(f.key) v[f.key] = readField(form, f);
     });
+    if(Object.values(v).includes(null)){ alert('시간은 15:00처럼 24시간으로 적어 주세요.'); return; }
     if(onSave(v) === false) return;
     save(); closeSheet();
   };
@@ -491,19 +524,21 @@ function readField(form, f){
   if(f.type==='seg') return form.querySelector(`.seg[data-key="${f.key}"]`).dataset.val;
   const el = form.querySelector(`[name="${f.key}"]`);
   if(f.type==='money') return digits(el.value);
+  if(f.type==='hm') return normHM(el.value);
   return el.value.trim();
 }
 function fieldHtml(f){
-  if(f.type==='row') return `<div class="two">${f.fields.map(fieldHtml).join('')}</div>`;
+  if(f.type==='row') return `<div class="two" ${f.grp?`data-grp="${f.grp}"`:''}>${f.fields.map(fieldHtml).join('')}</div>`;
   if(f.type==='html') return f.html;
   const id = 'f_'+f.key, val = f.value ?? '';
   let inp;
-  if(f.type==='seg') return `<div class="field"><label>${esc(f.label)}</label><div class="seg" data-key="${f.key}" data-val="${esc(val)}" ${f.onchange?`data-onchange="${f.onchange}"`:''}>
+  if(f.type==='seg') return `<div class="field" ${f.grp?`data-grp="${f.grp}"`:''}><label>${esc(f.label)}</label><div class="seg" data-key="${f.key}" data-val="${esc(val)}" ${f.onchange?`data-onchange="${f.onchange}"`:''}>
       ${f.options.map(([v,l])=>`<button type="button" data-v="${v}" aria-pressed="${v===val}">${esc(l)}</button>`).join('')}</div></div>`;
   if(f.type==='textarea') inp = `<textarea id="${id}" name="${f.key}" placeholder="${esc(f.ph||'')}">${esc(val)}</textarea>`;
+  else if(f.type==='hm') inp = `<input id="${id}" name="${f.key}" inputmode="numeric" maxlength="5" autocomplete="off" placeholder="15:00" value="${esc(val)}" data-hm>`;
   else if(f.type==='money') inp = `<input id="${id}" name="${f.key}" inputmode="numeric" autocomplete="off" placeholder="${esc(f.ph||'0')}" value="${val?Number(val).toLocaleString('ko-KR'):''}" data-money ${f.focus?'data-focus':''}>`;
   else inp = `<input id="${id}" name="${f.key}" type="${f.type||'text'}" value="${esc(val)}" placeholder="${esc(f.ph||'')}" autocomplete="off" ${f.focus?'data-focus':''}>`;
-  return `<div class="field"><label for="${id}">${esc(f.label)}</label>${inp}${f.hint?`<div class="hint">${esc(f.hint)}</div>`:''}</div>`;
+  return `<div class="field" ${f.grp?`data-grp="${f.grp}"`:''}><label for="${id}">${esc(f.label)}</label>${inp}${f.hint?`<div class="hint">${esc(f.hint)}</div>`:''}</div>`;
 }
 function closeSheet(){
   if(!sheetOpen) return;
@@ -543,7 +578,7 @@ function editItem(t, it, date){
     title: it ? '일정 고치기' : '일정 추가',
     fields:[
       {key:'title', label:'갈 곳 · 할 일', value:it?.title, ph:'도톤보리 저녁', focus:!it},
-      {type:'row', fields:[{key:'date', label:'날짜', type:'date', value:it?.date||date}, {key:'time', label:'시간', type:'time', value:it?.time}]},
+      {type:'row', fields:[{key:'date', label:'날짜', type:'date', value:it?.date||date}, {key:'time', label:'시간', type:'hm', value:it?.time}]},
       {key:'memo', label:'메모', type:'textarea', value:it?.memo, ph:'가는 법, 영업시간, 먹고 싶은 것'},
       {key:'done', label:'다녀왔나요', type:'seg', value: it?.done ? 'y' : 'n', options:[['n','아직'],['y','다녀옴']]},
     ],
@@ -563,18 +598,26 @@ function editBooking(t, b){
     title: b ? '예약 고치기' : '예약 추가',
     fields:[
       {key:'type', label:'종류', type:'seg', value:type, options:Object.entries(BK_TYPES), onchange:'bkTypeChanged'},
+      {key:'way', label:'편도 / 왕복', type:'seg', grp:'flight', value:b?.way||(b?'one':'round'), options:[['round','왕복'],['one','편도']], onchange:'bkWayChanged'},
+      {key:'code', label:'예약번호', value:b?.code, ph:'확인 번호', hint:' '},
+      {type:'html', html:'<div class="eyebrow" data-grp="round" style="margin-bottom:-6px">가는 편</div>'},
       {key:'title', label:'숙소 이름', value:b?.title, ph:'호텔 이름'},
-      {key:'code', label:'예약번호', value:b?.code, ph:'확인 번호'},
-      {type:'row', fields:[{key:'date', label:'체크인 날짜', type:'date', value:b?.date||t.start}, {key:'time', label:'시간', type:'time', value:b?.time}]},
-      {type:'row', fields:[{key:'endDate', label:'체크아웃 날짜', type:'date', value:b?.endDate}, {key:'endTime', label:'시간', type:'time', value:b?.endTime}]},
+      {type:'row', fields:[{key:'date', label:'체크인 날짜', type:'date', value:b?.date||t.start}, {key:'time', label:'시간', type:'hm', value:b?.time}]},
+      {type:'row', fields:[{key:'endDate', label:'체크아웃 날짜', type:'date', value:b?.endDate}, {key:'endTime', label:'시간', type:'hm', value:b?.endTime}]},
+      {type:'html', html:'<div class="eyebrow" data-grp="round" style="margin:4px 0 -6px">오는 편</div>'},
+      {key:'rTitle', label:'항공편', value:b?.rTitle, ph:'KE124 옌타이 → 인천', grp:'round'},
+      {type:'row', grp:'round', fields:[{key:'rDate', label:'출발 날짜', type:'date', value:b?.rDate||t.end}, {key:'rTime', label:'시간', type:'hm', value:b?.rTime}]},
+      {type:'row', grp:'round', fields:[{key:'rEndDate', label:'도착 날짜', type:'date', value:b?.rEndDate}, {key:'rEndTime', label:'시간', type:'hm', value:b?.rEndTime}]},
       {key:'address', label:'주소', value:b?.address, ph:'현지 주소를 그대로 — 택시에서 보여 주기 좋아요'},
       {key:'phone', label:'전화번호', type:'tel', value:b?.phone},
       {key:'amount', label:'금액', type:'money', value:b?.amount, hint:'적으면 소비에도 같이 들어가요.'},
       {key:'memo', label:'메모', type:'textarea', value:b?.memo, ph:''},
     ],
     onSave: v => {
-      if(!v.title && !v.code){ alert('이름이나 예약번호 중 하나는 적어 주세요.'); return false; }
+      if(!v.title && !v.code && !v.rTitle){ alert('이름이나 예약번호 중 하나는 적어 주세요.'); return false; }
       const F = BK_FORM[v.type] || BK_FORM.etc;
+      if(v.type!=='flight') v.way = '';
+      if(!(v.type==='flight' && v.way==='round')) ['rTitle','rDate','rTime','rEndDate','rEndTime'].forEach(k => v[k] = '');
       if(!F.addr) v.address = ''; if(!F.phone) v.phone = '';
       if(b) Object.assign(b, v); else t.bookings.push({id:uid(), ...v});
     },
@@ -590,6 +633,14 @@ window.bkTypeChanged = type => {
   const m = $('#f_memo'); if(m) m.placeholder = F.memo;
   const ad = $('#f_address'); if(ad){ ad.closest('.field').hidden = !F.addr; if(F.addr){ set('label[for="f_address"]', F.addr[0]); ad.placeholder = F.addr[1]; } }
   const ph = $('#f_phone'); if(ph) ph.closest('.field').hidden = !F.phone;
+  const code = $('#f_code'); if(code){ const h = code.closest('.field').querySelector('.hint'); if(h) h.textContent = type==='flight' ? '항공권의 6자리 영문·숫자(PNR). 온라인 체크인이나 공항 카운터에서 예약을 찾을 때 써요.' : ''; }
+  document.querySelectorAll('#sheetForm [data-grp="flight"]').forEach(e => e.hidden = type!=='flight');
+  bkWayChanged($('#sheetForm .seg[data-key="way"]')?.dataset.val);
+};
+window.bkWayChanged = way => {
+  const round = $('#sheetForm .seg[data-key="type"]')?.dataset.val==='flight' && way==='round';
+  document.querySelectorAll('#sheetForm [data-grp="round"]').forEach(e => e.hidden = !round);
+  if($('label[for="f_date"]') && round){ $('label[for="f_title"]').textContent = '항공편'; }
 };
 
 /* 소비 */
